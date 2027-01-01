@@ -5,6 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ShipWeb</title>
     <style>
+        <script>
+    window.__speed = 1;
+    const _perfNow = performance.now.bind(performance);
+    let _lastReal = _perfNow();
+    let _virtual = _lastReal;
+    performance.now = () => {
+      const real = _perfNow();
+      _virtual += (real - _lastReal) * window.__speed;
+      _lastReal = real;
+      return _virtual;
+    };
+    window.addEventListener("message", (e) => {
+      if (e.data && typeof e.data.setSpeed === "number") {
+        window.__speed = e.data.setSpeed;
+      }
+    });
+  </script>
         :root {
             --bg: #07090f;
             --card: #11151f;
