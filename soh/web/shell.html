@@ -4,24 +4,62 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ShipWeb</title>
+    <script>
+        window.__speed = 1;
+        window.__paused = false;
+
+        // 1. Scale performance.now() for speed control (0.1x to 8x)
+        const _perfNow = performance.now.bind(performance);
+        let _lastReal = _perfNow();
+        let _virtual = _lastReal;
+        performance.now = () => {
+            const real = _perfNow();
+            if (!window.__paused) {
+                _virtual += (real - _lastReal) * window.__speed;
+            }
+            _lastReal = real;
+            return _virtual;
+        };
+
+        // 2. Intercept requestAnimationFrame for Pause & 1-Frame Step (TAS)
+        const _raf = window.requestAnimationFrame.bind(window);
+        const _rafQueue = [];
+        window.requestAnimationFrame = (cb) => {
+            if (window.__paused) {
+                _rafQueue.push(cb);
+                return _rafQueue.length;
+            }
+            return _raf(cb);
+        };
+
+        function flushOneFrame() {
+            const batch = _rafQueue.splice(0, _rafQueue.length);
+            _virtual += (1000 / 60) * window.__speed;
+            for (const cb of batch) {
+                cb(_virtual);
+            }
+        }
+
+        // 3. Listen for commands from N64 Studio (no cross-origin block)
+        window.addEventListener("message", (e) => {
+            if (!e.data) return;
+            if (typeof e.data.setSpeed === "number") {
+                window.__speed = e.data.setSpeed;
+            }
+            if (e.data.tasAction === "pause") {
+                window.__paused = true;
+            }
+            if (e.data.tasAction === "resume") {
+                window.__paused = false;
+                flushOneFrame();
+            }
+            if (e.data.tasAction === "step") {
+                window.__paused = true;
+                flushOneFrame();
+            }
+        });
+    </script>
     <style>
-        <script>
-    window.__speed = 1;
-    const _perfNow = performance.now.bind(performance);
-    let _lastReal = _perfNow();
-    let _virtual = _lastReal;
-    performance.now = () => {
-      const real = _perfNow();
-      _virtual += (real - _lastReal) * window.__speed;
-      _lastReal = real;
-      return _virtual;
-    };
-    window.addEventListener("message", (e) => {
-      if (e.data && typeof e.data.setSpeed === "number") {
-        window.__speed = e.data.setSpeed;
-      }
-    });
-  </script>
         :root {
             --bg: #07090f;
             --card: #11151f;
