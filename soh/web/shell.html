@@ -21,7 +21,79 @@
             return _virtual;
         };
 
-        // 2. Intercept requestAnimationFrame for Pause & 1-Frame Step (TAS)
+        // 2. Smart 1x TAS Video Recorder (outputs 1x normal speed even during slow-mo/pause!)
+        let __recCanvas = null;
+        let __recCtx = null;
+        let __recTrack = null;
+        let __smartRecorder = null;
+        let __smartChunks = [];
+        let __isSmartRecording = false;
+        let __lastRecordedVirtual = 0;
+        const TARGET_FPS = 60;
+        const FRAME_INTERVAL_MS = 1000 / TARGET_FPS; // 16.67ms of *game* time
+
+        function initSmartRecorder() {
+            const gameCanvas = document.getElementById("canvas");
+            if (!gameCanvas) return false;
+            if (!__recCanvas) {
+                __recCanvas = document.createElement("canvas");
+                __recCanvas.width = gameCanvas.width || 1280;
+                __recCanvas.height = gameCanvas.height || 720;
+                __recCtx = __recCanvas.getContext("2d");
+            }
+            const stream = __recCanvas.captureStream(0); // manual frame control
+            __recTrack = stream.getVideoTracks()[0];
+            __smartChunks = [];
+
+            const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+                ? "video/webm;codecs=vp9"
+                : "video/webm";
+
+            __smartRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+            __smartRecorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) __smartChunks.push(e.data);
+            };
+            __smartRecorder.onstop = () => {
+                const blob = new Blob(__smartChunks, { type: mime });
+                // Send blob to parent N64 Studio to avoid iframe download blocks
+                window.parent.postMessage({ recBlob: blob, recMime: mime }, "*");
+                __smartChunks = [];
+                window.parent.postMessage({ recStatus: "stopped" }, "*");
+            };
+
+            __lastRecordedVirtual = _virtual;
+            __smartRecorder.start(500);
+            __isSmartRecording = true;
+            window.parent.postMessage({ recStatus: "recording" }, "*");
+            return true;
+        }
+
+        function captureSmartFrame() {
+            if (!__isSmartRecording || !__recTrack) return;
+            if (_virtual - __lastRecordedVirtual >= FRAME_INTERVAL_MS) {
+                const gameCanvas = document.getElementById("canvas");
+                if (gameCanvas && gameCanvas.width && gameCanvas.height) {
+                    if (__recCanvas.width !== gameCanvas.width || __recCanvas.height !== gameCanvas.height) {
+                        __recCanvas.width = gameCanvas.width;
+                        __recCanvas.height = gameCanvas.height;
+                    }
+                    __recCtx.drawImage(gameCanvas, 0, 0);
+                    if (typeof __recTrack.requestFrame === "function") {
+                        __recTrack.requestFrame();
+                    }
+                }
+                __lastRecordedVirtual = _virtual;
+            }
+        }
+
+        function stopSmartRecorder() {
+            __isSmartRecording = false;
+            if (__smartRecorder && __smartRecorder.state !== "inactive") {
+                __smartRecorder.stop();
+            }
+        }
+
+        // 3. Intercept requestAnimationFrame for Pause & 1-Frame Step (TAS)
         const _raf = window.requestAnimationFrame.bind(window);
         const _rafQueue = [];
         window.requestAnimationFrame = (cb) => {
@@ -29,6 +101,7 @@
                 _rafQueue.push(cb);
                 return _rafQueue.length;
             }
+            captureSmartFrame();
             return _raf(cb);
         };
 
@@ -38,9 +111,10 @@
             for (const cb of batch) {
                 cb(_virtual);
             }
+            captureSmartFrame();
         }
 
-        // 3. Forward hotkeys back to N64 Studio when ShipWeb has focus
+        // 4. Forward hotkeys back to N64 Studio when ShipWeb has focus
         window.addEventListener("keydown", (e) => {
             const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
             if (tag === "input" || tag === "textarea" || tag === "select") return;
@@ -59,7 +133,7 @@
             }
         }, true);
 
-        // 4. Listen for commands from N64 Studio (no cross-origin block)
+        // 5. Listen for commands from N64 Studio (no cross-origin block)
         window.addEventListener("message", (e) => {
             if (!e.data) return;
             if (typeof e.data.setSpeed === "number") {
@@ -75,6 +149,12 @@
             if (e.data.tasAction === "step") {
                 window.__paused = true;
                 flushOneFrame();
+            }
+            if (e.data.tasAction === "recStart") {
+                initSmartRecorder();
+            }
+            if (e.data.tasAction === "recStop") {
+                stopSmartRecorder();
             }
         });
     </script>
