@@ -40,7 +40,26 @@
             }
         }
 
-        // 3. Listen for commands from N64 Studio (no cross-origin block)
+        // 3. Forward hotkeys back to N64 Studio when ShipWeb has focus
+        window.addEventListener("keydown", (e) => {
+            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+            if (tag === "input" || tag === "textarea" || tag === "select") return;
+            if (e.key === "'" || e.code === "Quote") {
+                e.preventDefault();
+                window.parent.postMessage({ tasKey: "pause" }, "*");
+            } else if (e.key === "[" || e.code === "BracketLeft") {
+                e.preventDefault();
+                window.parent.postMessage({ tasKey: "rewind" }, "*");
+            } else if (e.key === "]" || e.code === "BracketRight") {
+                e.preventDefault();
+                window.parent.postMessage({ tasKey: "step" }, "*");
+            } else if (e.code === "Tab") {
+                e.preventDefault();
+                window.parent.postMessage({ tasKey: "menu" }, "*");
+            }
+        }, true);
+
+        // 4. Listen for commands from N64 Studio (no cross-origin block)
         window.addEventListener("message", (e) => {
             if (!e.data) return;
             if (typeof e.data.setSpeed === "number") {
